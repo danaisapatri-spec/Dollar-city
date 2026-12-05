@@ -1,1 +1,154 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Dollar City</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    body { background: #1a1a2e; color: #fff; font-family: Arial, sans-serif; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; }
+    #hud { position: fixed; top: 15px; left: 15px; right: 15px; display: flex; justify-content: space-between; font-size: 18px; font-weight: bold; z-index: 10; pointer-events: none; }
+    .badge { background: rgba(0, 0, 0, 0.6); padding: 8px 14px; border-radius: 20px; border: 2px solid #f1c40f; }
+    canvas { background: #2c3e50; border: 3px solid #f1c40f; border-radius: 10px; max-width: 96vw; max-height: 75vh; touch-action: none; }
+    #controls { position: fixed; bottom: 20px; display: grid; grid-template-columns: repeat(3, 60px); grid-template-rows: repeat(2, 60px); gap: 8px; z-index: 10; }
+    .btn { background: rgba(241, 196, 15, 0.25); border: 2px solid #f1c40f; color: #fff; font-size: 22px; border-radius: 12px; display: flex; align-items: center; justify-content: center; active: background: rgba(241, 196, 15, 0.6); }
+    .btn:active { background: rgba(241, 196, 15, 0.6); }
+  </style>
+</head>
+<body>
+  <div id="hud">
+    <div class="badge">💵 Dólares: <span id="score">0</span></div>
+    <div class="badge">👥 Online: <span id="online">1</span></div>
+  </div>
+
+  <canvas id="gameCanvas" width="800" height="500"></canvas>
+
+  <div id="controls">
+    <div></div>
+    <div class="btn" data-dir="up">▲</div>
+    <div></div>
+    <div class="btn" data-dir="left">◀</div>
+    <div class="btn" data-dir="down">▼</div>
+    <div class="btn" data-dir="right">▶</div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const socket = io();
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const scoreEl = document.getElementById('score');
+    const onlineEl = document.getElementById('online');
+
+    let players = {};
+    let score = 0;
+    const speed = 5;
+    const keys = {};
+
+    const me = { x: Math.floor(Math.random() * 700) + 50, y: Math.floor(Math.random() * 400) + 50 };
+    let dollar = { x: 400, y: 250 };
+
+    function spawnDollar() {
+      dollar.x = Math.floor(Math.random() * (canvas.width - 40)) + 20;
+      dollar.y = Math.floor(Math.random() * (canvas.height - 40)) + 20;
+    }
+
+    socket.on('currentPlayers', (serverPlayers) => {
+      players = serverPlayers;
+      players[socket.id] = { id: socket.id, x: me.x, y: me.y };
+      socket.emit('playerMovement', me);
+      onlineEl.textContent = Object.keys(players).length;
+    });
+
+    socket.on('newPlayer', (player) => {
+      players[player.id] = player;
+      onlineEl.textContent = Object.keys(players).length;
+    });
+
+    socket.on('playerMoved', (player) => {
+      if (players[player.id]) {
+        players[player.id].x = player.x;
+        players[player.id].y = player.y;
+      }
+    });
+
+    socket.on('playerDisconnected', (id) => {
+      delete players[id];
+      onlineEl.textContent = Object.keys(players).length;
+    });
+
+    window.addEventListener('keydown', (e) => keys[e.key] = true);
+    window.addEventListener('keyup', (e) => keys[e.key] = false);
+
+    document.querySelectorAll('.btn').forEach(btn => {
+      const dir = btn.dataset.dir;
+      btn.addEventListener('touchstart', (e) => { e.preventDefault(); keys[dir] = true; });
+      btn.addEventListener('touchend', (e) => { e.preventDefault(); keys[dir] = false; });
+      btn.addEventListener('mousedown', () => keys[dir] = true);
+      btn.addEventListener('mouseup', () => keys[dir] = false);
+    });
+
+    function update() {
+      let moved = false;
+      if (keys['ArrowUp'] || keys['w'] || keys['up']) { me.y -= speed; moved = true; }
+      if (keys['ArrowDown'] || keys['s'] || keys['down']) { me.y += speed; moved = true; }
+      if (keys['ArrowLeft'] || keys['a'] || keys['left']) { me.x -= speed; moved = true; }
+      if (keys['ArrowRight'] || keys['d'] || keys['right']) { me.x += speed; moved = true; }
+
+      me.x = Math.max(15, Math.min(canvas.width - 15, me.x));
+      me.y = Math.max(15, Math.min(canvas.height - 15, me.y));
+
+      if (moved) {
+        if (players[socket.id]) {
+          players[socket.id].x = me.x;
+          players[socket.id].y = me.y;
+        }
+        socket.emit('playerMovement', me);
+      }
+
+      const dist = Math.hypot(me.x - dollar.x, me.y - dollar.y);
+      if (dist < 28) {
+        score += 10;
+        scoreEl.textContent = score;
+        spawnDollar();
+      }
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Ruas da cidade
+      ctx.strokeStyle = '#34495e';
+      ctx.lineWidth = 40;
+      ctx.strokeRect(100, 80, 600, 340);
+
+      // Dólar
+      ctx.fillStyle = '#2ecc71';
+      ctx.beginPath();
+      ctx.arc(dollar.x, dollar.y, 14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 16px Arial';
+      ctx.textAlign = 'center';
+      ctx.fillText('$', dollar.x, dollar.y + 5);
+
+      // Jogadores
+      Object.values(players).forEach((p) => {
+        ctx.fillStyle = p.id === socket.id ? '#f1c40f' : '#e74c3c';
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 15, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    }
+
+    function loop() {
+      update();
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    loop();
+  </script>
+</body>
+</html>
 
